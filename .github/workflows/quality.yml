@@ -36,11 +36,14 @@ jobs:
     env:
       DB_HOST: localhost
       DB_PORT: "5432"
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
     defaults:
       run:
         working-directory: backend
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # historique complet : SonarQube Cloud date les problèmes (nouveau code / code existant)
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -60,6 +63,13 @@ jobs:
             awk -F, 'NR>1 {lm+=$8; lc+=$9; bm+=$6; bc+=$7} END {printf "### Couverture JaCoCo\n\n| Lignes | Branches |\n|---|---|\n| %.1f %% | %.1f %% |\n", 100*lc/(lm+lc), 100*bc/(bm+bc)}' \
               target/site/jacoco/jacoco.csv >> "$GITHUB_STEP_SUMMARY"
           fi
+      # Maintenabilité : complexité, duplications, dette technique et couverture (secret SONAR_TOKEN requis)
+      - name: Bibliothèques pour l'analyse SonarQube
+        if: env.SONAR_TOKEN != ''
+        run: mvn -B -q dependency:copy-dependencies -DincludeScope=compile -DoutputDirectory=target/dependency
+      - name: Analyse SonarQube Cloud
+        if: env.SONAR_TOKEN != ''
+        uses: SonarSource/sonarqube-scan-action@v8.5.0
       - uses: actions/upload-artifact@v4
         if: always()
         with:

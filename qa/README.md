@@ -6,13 +6,13 @@ Les rapports générés vont dans `qa/reports/` (non versionné). Le pipeline Gi
 
 | Caractéristique ISO 25010 | Exigences | Tests / outil | Où |
 |---|---|---|---|
-| Adéquation fonctionnelle | RG-01 à RG-13, FUN-* | JUnit 5 + Mockito (unitaires), Spring Boot Test (intégration HTTP + PostgreSQL), Newman (API), Playwright (E2E) | `backend/src/test`, `qa/newman`, `frontend/e2e` |
+| Adéquation fonctionnelle | RG-01 à RG-14, FUN-* | JUnit 5 + Mockito (unitaires), Spring Boot Test (intégration HTTP + PostgreSQL), Newman (API), Playwright (E2E) | `backend/src/test`, `qa/newman`, `frontend/e2e` |
 | Efficacité de performance | PERF-01 : p95 < 500 ms et < 1 % d'erreurs à 20 utilisateurs ; PERF-02 : limite en stress | k6 (charge, stress), temps < 500 ms dans Newman, Lighthouse | `qa/k6`, `qa/scripts/k6.sh` |
 | Compatibilité | COMP-01 : Chromium, Firefox, WebKit ; COMP-02 : mobile sans débordement ; COMP-03 : coexistence (ports dédiés) | Playwright (4 projets) | `frontend/playwright.config.ts` |
 | Utilisabilité | USA-01 : WCAG 2.1 AA sans violation (clair + sombre) ; USA-02 : clavier ; USA-03 : messages d'erreur | axe-core via Playwright, Lighthouse | `frontend/e2e/accessibility.spec.ts` |
 | Fiabilité | REL-01 à REL-09 : concurrence, atomicité, panne et reprise de la base, redémarrage | JUnit (concurrence, rollback, 503), script de panne Docker | `backend/src/test/.../reliability`, `qa/scripts/reliability.sh` |
 | Sécurité | SEC-01 à SEC-11 (JWT, rôles, en-têtes, fuite d'erreurs, force brute, injection, XSS) | JUnit, Playwright, SpotBugs + FindSecBugs (SAST), ESLint security, npm audit + Trivy (SCA), OWASP ZAP (DAST) | `backend/src/test/.../security`, `qa/scripts/zap.sh`, `qa/scripts/trivy.sh` |
-| Maintenabilité | MAIN-01 : couverture lignes ≥ 90 % / branches ≥ 75 % ; MAIN-02 : 0 bogue SpotBugs ; MAIN-03 : 0 erreur ESLint/TS ; MAIN-04 : SonarQube | JaCoCo (`mvn verify` échoue sous les seuils), SpotBugs, ESLint, SonarQube | `backend/pom.xml`, `qa/scripts/sonar.sh` |
+| Maintenabilité | MAIN-01 : couverture lignes ≥ 90 % / branches ≥ 75 % ; MAIN-02 : 0 bogue SpotBugs ; MAIN-03 : 0 erreur ESLint/TS ; MAIN-04 : complexité, duplications et dette mesurées par SonarQube | JaCoCo (`mvn verify` échoue sous les seuils), SpotBugs, ESLint, SonarQube Cloud (pipeline) ou SonarQube local | `backend/pom.xml`, `sonar-project.properties`, `qa/scripts/sonar.sh` |
 | Portabilité | PORT-01 : installation depuis zéro par Docker Compose ; PORT-02 : mêmes tests sur Windows (local) et Linux (conteneurs) | Docker Compose, script de portabilité, Newman sur la pile Docker | `docker-compose.yml`, `qa/scripts/portability.sh` |
 
 ## 1. Sous Windows (sans Docker)
@@ -51,6 +51,9 @@ bash qa/scripts/trivy.sh            # SCA : dépendances, secrets, Dockerfiles, 
 bash qa/scripts/portability.sh      # PORT-01/02 : réinstallation depuis zéro + Newman sur Docker
 bash qa/scripts/sonar.sh start      # puis : SONAR_TOKEN=... bash qa/scripts/sonar.sh scan
 ```
+
+SonarQube Cloud : le job backend du pipeline lance l'analyse quand le secret `SONAR_TOKEN` est défini
+(Settings > Secrets and variables > Actions). La configuration est dans `sonar-project.properties`.
 
 Les tests E2E peuvent aussi viser la pile Docker depuis Windows (portabilité) :
 `$env:E2E_BASE_URL="http://localhost:3080"; npx playwright test`.
