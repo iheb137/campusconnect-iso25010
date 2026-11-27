@@ -1,5 +1,7 @@
 package com.campusconnect.backend.service;
 
+import static com.campusconnect.backend.service.Fixtures.offer;
+import static com.campusconnect.backend.service.Fixtures.request;
 import static com.campusconnect.backend.service.Fixtures.student;
 import static com.campusconnect.backend.service.Fixtures.user;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -14,6 +16,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.util.List;
 import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeEach;
@@ -29,22 +32,32 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import com.campusconnect.backend.dto.LoginRequest;
 import com.campusconnect.backend.dto.RegisterRequest;
 import com.campusconnect.backend.entity.AuditAction;
+import com.campusconnect.backend.entity.HelpOffer;
+import com.campusconnect.backend.entity.HelpRequest;
+import com.campusconnect.backend.entity.OfferStatus;
+import com.campusconnect.backend.entity.RequestStatus;
 import com.campusconnect.backend.entity.Role;
 import com.campusconnect.backend.entity.User;
 import com.campusconnect.backend.exception.ConflictException;
 import com.campusconnect.backend.exception.EmailAlreadyUsedException;
 import com.campusconnect.backend.exception.ForbiddenOperationException;
 import com.campusconnect.backend.exception.InvalidCredentialsException;
+import com.campusconnect.backend.repository.HelpOfferRepository;
+import com.campusconnect.backend.repository.HelpRequestRepository;
+import com.campusconnect.backend.repository.ReportRepository;
 import com.campusconnect.backend.repository.UserRepository;
 
 @ExtendWith(MockitoExtension.class)
-@DisplayName("Unitaire — comptes (RG-08, RG-10, RG-12)")
+@DisplayName("Unitaire — comptes (RG-08, RG-10, RG-12, RG-14)")
 class AccountRulesUnitTest {
 
     @Mock UserRepository users;
     @Mock JwtService jwt;
     @Mock AuditService audit;
     @Mock LoginAttemptService attempts;
+    @Mock HelpRequestRepository requests;
+    @Mock HelpOfferRepository offers;
+    @Mock ReportRepository reports;
 
     @Nested
     @DisplayName("AuthService")
@@ -151,7 +164,7 @@ class AccountRulesUnitTest {
 
         @BeforeEach
         void setUp() {
-            service = new AdminUserService(users, audit);
+            service = new AdminUserService(users, requests, offers, reports, new BCryptPasswordEncoder(4), audit);
         }
 
         @Test
@@ -193,6 +206,72 @@ class AccountRulesUnitTest {
             service.changeEnabled(2L, false, 1L);
             assertThat(bob.isEnabled()).isFalse();
             verify(audit).record(1L, AuditAction.USER_DISABLED, AuditService.USER, 2L, bob.getEmail());
+        }
+
+        @Test
+        @DisplayName("RG-14 : un administrateur ne peut pas supprimer son propre compte")
+        void adminCannotDeleteSelf() {
+            assertThatThrownBy(() -> service.delete(1L, 1L)).isInstanceOf(ConflictException.class);
+            verifyNoInteractions(users);
+        }
+
+        @Test
+        @DisplayName("RG-14 : suppression refusée si le compte a une séance en cours (auteur)")
+        void deletionRefusedWhileAuthorHasSessionInProgress() {
+            User bob = student(2);
+            when(users.findById(2L)).thenReturn(Optional.of(bob));
+            when(requests.findByAuthorId(2L)).thenReturn(List.of(request(10, bob, RequestStatus.AIDE_ACCEPTEE)));
+            assertThatThrownBy(() -> service.delete(2L, 1L)).isInstanceOf(ConflictException.class)
+                    .hasMessageContaining("séance en cours");
+            assertThat(bob.isDeleted()).isFalse();
+        }
+
+        @Test
+        @DisplayName("RG-14 : suppression refusée si le compte a une séance en cours (aidant retenu)")
+        void deletionRefusedWhileHelperHasSessionInProgress() {
+            User bob = student(2);
+            HelpRequest other = request(10, student(3), RequestStatus.AIDE_ACCEPTEE);
+            when(users.findById(2L)).thenReturn(Optional.of(bob));
+            when(offers.findByHelperId(2L)).thenReturn(List.of(offer(20, bob, other, OfferStatus.ACCEPTEE)));
+            assertThatThrownBy(() -> service.delete(2L, 1L)).isInstanceOf(ConflictException.class);
+            assertThat(bob.isDeleted()).isFalse();
+        }
+
+        @Test
+        @DisplayName("RG-14 : le compte est anonymisé, ses demandes ouvertes et propositions en attente supprimées")
+        void deletionAnonymizesAndCleansOpenItems() {
+            User bob = student(2);
+            bob.setSpecialty("Génie logiciel");
+            HelpRequest open = request(10, bob, RequestStatus.OUVERTE);
+            HelpRequest done = request(11, bob, RequestStatus.TERMINEE);
+            HelpOffer pending = offer(20, bob, request(12, student(3), RequestStatus.OUVERTE), OfferStatus.EN_ATTENTE);
+            HelpOffer accepted = offer(21, bob, request(13, student(3), RequestStatus.TERMINEE), OfferStatus.ACCEPTEE);
+            when(users.findById(2L)).thenReturn(Optional.of(bob));
+            when(requests.findByAuthorId(2L)).thenReturn(List.of(open, done));
+            when(offers.findByHelperId(2L)).thenReturn(List.of(pending, accepted));
+
+            service.delete(2L, 1L);
+
+            assertThat(bob.isDeleted()).isTrue();
+            assertThat(bob.isEnabled()).isFalse();
+            assertThat(bob.getEmail()).isEqualTo("compte-supprime-2@campusconnect.invalid");
+            assertThat(bob.getFullName()).isEqualTo("Compte supprimé");
+            assertThat(bob.getSpecialty()).isNull();
+            assertThat(bob.getPasswordHash()).startsWith("$2");
+            verify(offers).deleteAll(List.of(pending));
+            verify(requests).delete(open);
+            verify(requests, never()).delete(done);
+            verify(audit).record(eq(1L), eq(AuditAction.USER_DELETED), eq(AuditService.USER), eq(2L), anyString());
+        }
+
+        @Test
+        @DisplayName("RG-14 : un compte déjà supprimé n'est plus modifiable")
+        void deletedAccountIsNotFound() {
+            User bob = student(2);
+            bob.anonymize("hash");
+            when(users.findById(2L)).thenReturn(Optional.of(bob));
+            assertThatThrownBy(() -> service.changeRole(2L, Role.MODERATOR, 1L))
+                    .isInstanceOf(com.campusconnect.backend.exception.ResourceNotFoundException.class);
         }
     }
 }

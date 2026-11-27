@@ -107,6 +107,12 @@ items.append(folder("03 - Workflow ouverte → aide acceptée → terminée (RG-
         body={"message": "Je peux t'expliquer avec des schémas."},
         tests=[status(201), 'pm.collectionVariables.set("offerId", pm.response.json().id);',
                'pm.test("EN_ATTENTE", () => pm.expect(pm.response.json().status).to.eql("EN_ATTENTE"));']),
+    req("Modifier sa proposition en attente (RG-11)", "PUT", "/api/offers/{{offerId}}", token="helperToken",
+        body={"message": "Je peux t'expliquer avec des schémas, mardi ou jeudi."},
+        tests=[status(200), 'pm.test("Message modifié", () => pm.expect(pm.response.json().message).to.include("mardi ou jeudi"));',
+               'pm.test("Toujours EN_ATTENTE", () => pm.expect(pm.response.json().status).to.eql("EN_ATTENTE"));']),
+    req("L'auteur ne modifie pas la proposition → 403", "PUT", "/api/offers/{{offerId}}", token="authorToken",
+        body={"message": "Message réécrit par l'auteur"}, tests=[status(403)]),
     req("Seconde proposition du même aidant → 409", "POST", "/api/requests/{{requestId}}/offers", token="helperToken",
         body={"message": "Encore moi"}, tests=[status(409)]),
     req("Seul l'auteur voit les propositions (aidant → 403)", "GET", "/api/requests/{{requestId}}/offers", token="helperToken", tests=[status(403)]),
@@ -117,6 +123,8 @@ items.append(folder("03 - Workflow ouverte → aide acceptée → terminée (RG-
     req("La demande est passée en AIDE_ACCEPTEE", "GET", "/api/requests/{{requestId}}", token="authorToken",
         tests=[status(200), 'pm.test("AIDE_ACCEPTEE", () => pm.expect(pm.response.json().status).to.eql("AIDE_ACCEPTEE"));']),
     req("Retirer une proposition acceptée → 409", "DELETE", "/api/offers/{{offerId}}", token="helperToken", tests=[status(409)]),
+    req("Modifier une proposition acceptée → 409", "PUT", "/api/offers/{{offerId}}", token="helperToken",
+        body={"message": "Nouveau message après acceptation"}, tests=[status(409)]),
     req("Évaluer avant clôture → 409", "POST", "/api/requests/{{requestId}}/ratings", token="authorToken", body={"score": 5}, tests=[status(409)]),
     req("Clôturer la séance", "POST", "/api/requests/{{requestId}}/complete", token="authorToken",
         tests=[status(200), 'pm.test("TERMINEE", () => pm.expect(pm.response.json().status).to.eql("TERMINEE"));']),
@@ -150,6 +158,26 @@ items.append(folder("04 - Modération et administration (RG-06, RG-07, RG-09, RG
         tests=[status(200), fast(), 'pm.test("Le masquage est tracé", () => pm.expect(pm.response.json().content.some(e => String(e.targetId) === String(pm.collectionVariables.get("reportedId")))).to.be.true);']),
     req("Journal d'audit (échecs de connexion)", "GET", "/api/admin/audit?action=LOGIN_FAILED&size=50", token="adminToken",
         tests=[status(200), 'pm.test("Échec de connexion tracé avec l\'email", () => pm.expect(pm.response.json().content.some(e => e.actorEmail === pm.collectionVariables.get("authorEmail"))).to.be.true);']),
+]))
+
+items.append(folder("05 - Suppression d'un compte avec anonymisation (RG-14)", [
+    req("Inscription d'un compte à supprimer", "POST", "/api/auth/register",
+        body={"email": "{{tempEmail}}", "password": PWD, "fullName": "Compte Temporaire"},
+        prereq=['pm.collectionVariables.set("tempEmail", `temporaire.${pm.collectionVariables.get("runId")}@newman.campusconnect.local`);'],
+        tests=[status(201)]),
+    req("Connexion du compte à supprimer", "POST", "/api/auth/login", body={"email": "{{tempEmail}}", "password": PWD},
+        tests=[status(200), 'pm.collectionVariables.set("tempToken", pm.response.json().token);']),
+    req("Identifiant du compte à supprimer", "GET", "/api/users/me", token="tempToken",
+        tests=[status(200), 'pm.collectionVariables.set("tempUserId", pm.response.json().id);']),
+    req("Un étudiant ne supprime pas de compte → 403", "DELETE", "/api/admin/users/{{tempUserId}}", token="authorToken", tests=[status(403)]),
+    req("L'administrateur supprime le compte", "DELETE", "/api/admin/users/{{tempUserId}}", token="adminToken", tests=[status(204)]),
+    req("Connexion impossible après suppression → 401", "POST", "/api/auth/login", body={"email": "{{tempEmail}}", "password": PWD},
+        tests=[status(401)]),
+    req("Compte absent de la recherche admin", "GET", "/api/admin/users?q={{tempEmail}}", token="adminToken",
+        tests=[status(200), 'pm.test("0 résultat", () => pm.expect(pm.response.json().totalElements).to.eql(0));']),
+    req("Seconde suppression → 404", "DELETE", "/api/admin/users/{{tempUserId}}", token="adminToken", tests=[status(404)]),
+    req("Suppression tracée dans le journal d'audit", "GET", "/api/admin/audit?action=USER_DELETED&size=20", token="adminToken",
+        tests=[status(200), 'pm.test("Action USER_DELETED sur ce compte", () => pm.expect(pm.response.json().content.some(e => String(e.targetId) === String(pm.collectionVariables.get("tempUserId")))).to.be.true);']),
 ]))
 
 collection = {

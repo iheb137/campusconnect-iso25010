@@ -69,11 +69,15 @@ public abstract class AbstractApiTest {
     private final HttpClient client = HttpClient.newHttpClient();
     private final List<String> createdEmails = new ArrayList<>();
     private final List<String> createdSubjects = new ArrayList<>();
+    private final List<Long> anonymizedUserIds = new ArrayList<>();
 
     @AfterEach
     void cleanUpCreatedData() {
-        for (String email : createdEmails) {
-            userRepository.findByEmail(email).ifPresent(user -> {
+        List<User> users = new ArrayList<>();
+        createdEmails.forEach(email -> userRepository.findByEmail(email).ifPresent(users::add));
+        anonymizedUserIds.forEach(id -> userRepository.findById(id).ifPresent(users::add));
+        for (User found : users) {
+            userRepository.findById(found.getId()).ifPresent(user -> {
                 ratingRepository.deleteAll(ratingRepository.findByRaterIdOrRatedId(user.getId(), user.getId()));
                 reportRepository.deleteAll(reportRepository.findByReporterId(user.getId()));
                 helpOfferRepository.deleteAll(helpOfferRepository.findByHelperId(user.getId()));
@@ -88,6 +92,7 @@ public abstract class AbstractApiTest {
             });
         }
         createdEmails.clear();
+        anonymizedUserIds.clear();
         for (String name : createdSubjects) {
             subjectRepository.findByName(name).ifPresent(subjectRepository::delete);
         }
@@ -160,6 +165,11 @@ public abstract class AbstractApiTest {
         HttpResponse<String> response = send("POST", "/api/admin/subjects", adminToken, "{\"name\":\"" + name + "\"}");
         assertThat(response.statusCode()).isEqualTo(201);
         return firstId(response.body());
+    }
+
+    /** Compte anonymisé pendant le test (son email a changé) : il sera nettoyé par son identifiant. */
+    protected void trackAnonymizedUser(Long userId) {
+        anonymizedUserIds.add(userId);
     }
 
     /** Enregistre un nom de matière à supprimer après le test (si un test la crée lui-même). */

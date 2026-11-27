@@ -41,6 +41,15 @@
         <Bug pattern="PREDICTABLE_RANDOM"/>
     </Match>
 
+    <!--
+      Mise à jour de la contrainte CHECK au démarrage : la requête est construite uniquement à partir des
+      constantes de l'énumération AuditAction (aucune donnée externe), il n'y a donc pas d'injection possible.
+    -->
+    <Match>
+        <Class name="com.campusconnect.backend.config.EnumConstraintUpgrader"/>
+        <Bug pattern="SQL_INJECTION_SPRING_JDBC"/>
+    </Match>
+
     <!-- Les tests ne sont pas livrés en production. -->
     <Match>
         <Class name="~.*Tests?$"/>

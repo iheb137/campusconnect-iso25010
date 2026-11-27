@@ -218,4 +218,42 @@ class OfferServiceUnitTest {
         when(requests.findWithDetailsById(10L)).thenReturn(Optional.of(request(10, author, RequestStatus.OUVERTE)));
         assertThatThrownBy(() -> service.listForRequest(10L, 2L)).isInstanceOf(ForbiddenOperationException.class);
     }
+
+    @Test
+    @DisplayName("RG-11 : l'aidant modifie le message de sa proposition en attente")
+    void helperUpdatesPendingOffer() {
+        HelpRequest req = request(10, author, RequestStatus.OUVERTE);
+        HelpOffer pending = offer(100, helper, req, OfferStatus.EN_ATTENTE);
+        when(offers.findRequestIdById(100L)).thenReturn(Optional.of(10L));
+        when(requests.findByIdForUpdate(10L)).thenReturn(Optional.of(req));
+        when(offers.findById(100L)).thenReturn(Optional.of(pending));
+        service.update(100L, 2L, new OfferInput("  Disponible jeudi aussi  "));
+        assertThat(pending.getMessage()).isEqualTo("Disponible jeudi aussi");
+        verify(audit).record(eq(2L), eq(AuditAction.OFFER_UPDATED), anyString(), eq(100L), anyString());
+    }
+
+    @Test
+    @DisplayName("RG-11 : seul l'aidant peut modifier sa proposition")
+    void onlyHelperUpdates() {
+        HelpRequest req = request(10, author, RequestStatus.OUVERTE);
+        HelpOffer pending = offer(100, helper, req, OfferStatus.EN_ATTENTE);
+        when(offers.findRequestIdById(100L)).thenReturn(Optional.of(10L));
+        when(requests.findByIdForUpdate(10L)).thenReturn(Optional.of(req));
+        when(offers.findById(100L)).thenReturn(Optional.of(pending));
+        assertThatThrownBy(() -> service.update(100L, 1L, new OfferInput("Autre message")))
+                .isInstanceOf(ForbiddenOperationException.class);
+        assertThat(pending.getMessage()).isEqualTo("Je peux aider");
+    }
+
+    @Test
+    @DisplayName("RG-11 : une proposition déjà traitée ne peut plus être modifiée")
+    void processedOfferCannotBeUpdated() {
+        HelpRequest req = request(10, author, RequestStatus.OUVERTE);
+        when(offers.findRequestIdById(100L)).thenReturn(Optional.of(10L));
+        when(requests.findByIdForUpdate(10L)).thenReturn(Optional.of(req));
+        when(offers.findById(100L)).thenReturn(Optional.of(offer(100, helper, req, OfferStatus.REFUSEE)));
+        assertThatThrownBy(() -> service.update(100L, 2L, new OfferInput("Autre message")))
+                .isInstanceOf(ConflictException.class)
+                .hasMessageContaining("modifiée");
+    }
 }

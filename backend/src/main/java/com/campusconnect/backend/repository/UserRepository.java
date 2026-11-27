@@ -22,13 +22,14 @@ public interface UserRepository extends JpaRepository<User, Long> {
     /** Recherche des comptes par email ou nom (motif déjà en minuscules avec %), filtre de rôle facultatif. */
     @Query("""
             select u from User u
-            where (:role is null or u.role = :role)
+            where u.deletedAt is null
+              and (:role is null or u.role = :role)
               and (lower(u.email) like :pattern or lower(u.fullName) like :pattern)
             """)
     Page<User> search(@Param("role") Role role, @Param("pattern") String pattern, Pageable pageable);
 
     /** Nombre de comptes par rôle : [role, total]. */
-    @Query("select u.role, count(u) from User u group by u.role")
+    @Query("select u.role, count(u) from User u where u.deletedAt is null group by u.role")
     List<Object[]> countByRole();
 
     /** Vrai si au moins un étudiant a déclaré cette matière dans ses compétences. */

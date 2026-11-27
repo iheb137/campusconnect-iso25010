@@ -55,6 +55,9 @@ public class User {
     @Column(nullable = false)
     private boolean enabled = true;
 
+    /** Date de suppression du compte par un administrateur (RG-14) ; le compte est alors anonymisé. */
+    private Instant deletedAt;
+
     @ManyToMany
     @JoinTable(
             name = "user_subjects",
@@ -133,5 +136,28 @@ public class User {
 
     public Set<Subject> getSkills() {
         return skills;
+    }
+
+    public Instant getDeletedAt() {
+        return deletedAt;
+    }
+
+    public boolean isDeleted() {
+        return deletedAt != null;
+    }
+
+    /**
+     * Anonymise le compte (RG-14) : plus aucune donnée personnelle, connexion impossible.
+     * La ligne est conservée pour que l'historique (séances, évaluations, audit) reste cohérent.
+     */
+    public void anonymize(String unusablePasswordHash) {
+        this.email = "compte-supprime-" + id + "@campusconnect.invalid";
+        this.fullName = "Compte supprimé";
+        this.specialty = null;
+        this.level = null;
+        this.passwordHash = unusablePasswordHash;
+        this.enabled = false;
+        this.skills.clear();
+        this.deletedAt = Instant.now();
     }
 }

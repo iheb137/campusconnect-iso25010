@@ -126,20 +126,31 @@ public class OfferService {
     }
 
     /**
+     * Modification du message d'une proposition par son auteur (RG-11) : mêmes conditions que le retrait,
+     * la proposition doit être en attente et la demande ouverte.
+     */
+    @Transactional
+    public OfferResponse update(Long offerId, Long currentUserId, OfferInput input) {
+        HelpRequest request = lockRequestOfOffer(offerId);
+        HelpOffer offer = loadOwnPendingOffer(offerId, currentUserId, request,
+                "Seul l'auteur de la proposition peut la modifier",
+                "Seule une proposition en attente sur une demande ouverte peut être modifiée");
+        offer.setMessage(input.message().trim());
+        auditService.record(currentUserId, AuditAction.OFFER_UPDATED, AuditService.HELP_OFFER, offerId,
+                "Demande " + request.getId());
+        return OfferResponse.from(offer);
+    }
+
+    /**
      * Retrait d'une proposition par son auteur (RG-11) : seulement tant qu'elle est en attente
      * et que la demande est ouverte.
      */
     @Transactional
     public void withdraw(Long offerId, Long currentUserId) {
         HelpRequest request = lockRequestOfOffer(offerId);
-        HelpOffer offer = helpOfferRepository.findById(offerId)
-                .orElseThrow(() -> new ResourceNotFoundException("Proposition introuvable"));
-        if (!offer.getHelper().getId().equals(currentUserId)) {
-            throw new ForbiddenOperationException("Seul l'auteur de la proposition peut la retirer");
-        }
-        if (offer.getStatus() != OfferStatus.EN_ATTENTE || request.getStatus() != RequestStatus.OUVERTE) {
-            throw new ConflictException("Seule une proposition en attente sur une demande ouverte peut être retirée");
-        }
+        HelpOffer offer = loadOwnPendingOffer(offerId, currentUserId, request,
+                "Seul l'auteur de la proposition peut la retirer",
+                "Seule une proposition en attente sur une demande ouverte peut être retirée");
         helpOfferRepository.delete(offer);
         auditService.record(currentUserId, AuditAction.OFFER_WITHDRAWN, AuditService.HELP_OFFER, offerId,
                 "Demande " + request.getId());
@@ -155,6 +166,20 @@ public class OfferService {
         return helpRequestRepository.findByIdForUpdate(requestId)
                 .filter(found -> !found.isHidden())
                 .orElseThrow(() -> new ResourceNotFoundException("Proposition introuvable"));
+    }
+
+    /** Proposition de l'utilisateur courant, encore en attente sur une demande ouverte (RG-11). */
+    private HelpOffer loadOwnPendingOffer(Long offerId, Long currentUserId, HelpRequest request,
+            String notOwnerMessage, String notPendingMessage) {
+        HelpOffer offer = helpOfferRepository.findById(offerId)
+                .orElseThrow(() -> new ResourceNotFoundException("Proposition introuvable"));
+        if (!offer.getHelper().getId().equals(currentUserId)) {
+            throw new ForbiddenOperationException(notOwnerMessage);
+        }
+        if (offer.getStatus() != OfferStatus.EN_ATTENTE || request.getStatus() != RequestStatus.OUVERTE) {
+            throw new ConflictException(notPendingMessage);
+        }
+        return offer;
     }
 
     private void requireAuthor(HelpRequest request, Long userId, String message) {
