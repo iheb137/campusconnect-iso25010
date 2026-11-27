@@ -72,6 +72,23 @@ test.describe("Modération, administration et audit", () => {
     await expect(page.getByText("Compte de Mehdi Bouaziz activé.")).toBeVisible();
   });
 
+  test("FUN-ADM-04 (RG-14) : suppression d'un compte avec anonymisation", async ({ page, browser }) => {
+    const student = await newUser(browser);
+    const email = await register(student, "Yassine Kefi");
+
+    await login(page, ADMIN.email, ADMIN.password, "/admin/stats");
+    await open(page, "/admin/users");
+    await page.getByLabel("Nom ou email").fill(email);
+    await expect(page.getByText("1 compte(s)")).toBeVisible();
+    await page.getByRole("button", { name: "Supprimer le compte de Yassine Kefi" }).click();
+    await expect(page.getByText("Compte de Yassine Kefi supprimé.")).toBeVisible();
+    await expect(page.getByText("0 compte(s)").or(page.getByText("Aucun compte ne correspond"))).toBeVisible();
+
+    // Le jeton déjà émis cesse de fonctionner et la connexion est refusée
+    await open(student, "/dashboard");
+    await expect(student).toHaveURL(/\/login/);
+  });
+
   test("FUN-ADM-03 : tableau de bord statistique filtrable @mobile", async ({ page }) => {
     await login(page, ADMIN.email, ADMIN.password, "/admin/stats");
     await expect(page.getByText("Demandes publiées par jour")).toBeVisible();

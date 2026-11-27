@@ -3,6 +3,7 @@
 import {
   addOutline,
   calendarOutline,
+  createOutline,
   checkmarkDoneCircleOutline,
   documentTextOutline,
   eyeOffOutline,
@@ -28,6 +29,8 @@ import { api, errorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { subjectIcon } from "@/lib/icons";
 import type { Dashboard } from "@/lib/types";
+
+import OfferEditForm from "./OfferEditForm";
 
 export default function DashboardView() {
   const { user } = useAuth();
@@ -64,6 +67,8 @@ export default function DashboardView() {
 function Content({ data, onChanged }: { data: Dashboard; onChanged: () => void }) {
   const { stats } = data;
   const [busyOffer, setBusyOffer] = useState<number | null>(null);
+  const [editingOffer, setEditingOffer] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   async function withdraw(offerId: number, title: string) {
@@ -174,6 +179,7 @@ function Content({ data, onChanged }: { data: Dashboard; onChanged: () => void }
       </section>
 
       {error ? <Alert kind="error">{error}</Alert> : null}
+      {notice ? <Alert kind="success">{notice}</Alert> : null}
 
       <section className="card fade-in" aria-labelledby="my-offers">
         <div className="card-head">
@@ -193,7 +199,7 @@ function Content({ data, onChanged }: { data: Dashboard; onChanged: () => void }
         ) : (
           <ul>
             {data.myOffers.map((offer) => (
-              <li key={offer.id} className="list-item">
+              <li key={offer.id} className="list-item" style={editingOffer === offer.id ? { flexWrap: "wrap" } : undefined}>
                 <div className="list-main">
                   <Avatar name={offer.requestAuthor.fullName} size={38} />
                   <div>
@@ -211,6 +217,21 @@ function Content({ data, onChanged }: { data: Dashboard; onChanged: () => void }
                   </div>
                 </div>
                 <div className="row">
+                  {offer.status === "EN_ATTENTE" && offer.requestStatus === "OUVERTE" && editingOffer !== offer.id ? (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      disabled={busyOffer !== null}
+                      onClick={() => {
+                        setNotice(null);
+                        setEditingOffer(offer.id);
+                      }}
+                      aria-label={`Modifier ma proposition sur ${offer.requestTitle}`}
+                    >
+                      <Icon icon={createOutline} size={16} />
+                      Modifier
+                    </button>
+                  ) : null}
                   {offer.status === "EN_ATTENTE" && offer.requestStatus === "OUVERTE" ? (
                     <button
                       type="button"
@@ -225,6 +246,20 @@ function Content({ data, onChanged }: { data: Dashboard; onChanged: () => void }
                   ) : null}
                   <OfferStatusBadge status={offer.status} />
                 </div>
+                {editingOffer === offer.id ? (
+                  <div style={{ flexBasis: "100%" }}>
+                    <OfferEditForm
+                      offerId={offer.id}
+                      initialMessage={offer.message}
+                      onCancel={() => setEditingOffer(null)}
+                      onSaved={() => {
+                        setEditingOffer(null);
+                        setNotice(`Proposition sur « ${offer.requestTitle} » modifiée.`);
+                        onChanged();
+                      }}
+                    />
+                  </div>
+                ) : null}
               </li>
             ))}
           </ul>

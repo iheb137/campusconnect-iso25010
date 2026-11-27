@@ -1,6 +1,6 @@
 "use client";
 
-import { peopleOutline, searchOutline, shieldOutline } from "ionicons/icons";
+import { peopleOutline, searchOutline, shieldOutline, trashOutline } from "ionicons/icons";
 import { useEffect, useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
@@ -56,9 +56,30 @@ export default function UsersAdmin() {
     }
   }
 
+  /** RG-14 : suppression avec anonymisation (refusée par le serveur si une séance est en cours). */
+  async function remove(target: AdminUser) {
+    if (
+      !window.confirm(
+        `Supprimer définitivement le compte de ${target.fullName} ? Ses données personnelles seront effacées, ses demandes ouvertes et propositions en attente supprimées.`,
+      )
+    )
+      return;
+    setBusy(target.id);
+    setNotice(null);
+    try {
+      await api(`/api/admin/users/${target.id}`, { method: "DELETE" });
+      setNotice({ kind: "success", text: `Compte de ${target.fullName} supprimé.` });
+      users.reload();
+    } catch (error) {
+      setNotice({ kind: "error", text: errorMessage(error) });
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <>
-      <PageHead icon={peopleOutline} title="Comptes" subtitle="Rechercher un compte, changer son rôle, l'activer ou le désactiver." />
+      <PageHead icon={peopleOutline} title="Comptes" subtitle="Rechercher un compte, changer son rôle, l'activer, le désactiver ou le supprimer." />
 
       <form className="card filters" role="search" aria-label="Rechercher un compte" onSubmit={(event) => event.preventDefault()}>
         <div className="field" style={{ gridColumn: "span 2" }}>
@@ -120,6 +141,9 @@ export default function UsersAdmin() {
                     <th scope="col">Rôle</th>
                     <th scope="col">Actif</th>
                     <th scope="col">Inscrit le</th>
+                    <th scope="col">
+                      <span className="visually-hidden">Actions</span>
+                    </th>
                   </tr>
                 </thead>
                 <tbody>
@@ -176,6 +200,20 @@ export default function UsersAdmin() {
                           />
                         </td>
                         <td className="small muted">{formatDate(account.createdAt)}</td>
+                        <td>
+                          {self ? null : (
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              disabled={busy === account.id}
+                              onClick={() => void remove(account)}
+                              aria-label={`Supprimer le compte de ${account.fullName}`}
+                            >
+                              <Icon icon={trashOutline} size={16} />
+                              Supprimer
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     );
                   })}

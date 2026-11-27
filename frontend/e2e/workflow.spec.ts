@@ -99,4 +99,22 @@ test.describe("Workflow d'une demande d'aide (RG-01 à RG-05)", () => {
     await expect(page.getByText('<script>alert("xss")</script>', { exact: false })).toBeVisible();
     expect(dialogOpened).toBe(false);
   });
+
+  test("FUN-WF-04 (RG-11) : l'aidant modifie le message de sa proposition en attente", async ({ page, browser }) => {
+    const tag = uid();
+    await register(page, "Nour Gharbi");
+    const requestUrl = await publish(page, { title: `Intégrales ${tag}` });
+
+    const helper = await newUser(browser);
+    await register(helper, "Sami Jlassi");
+    await offerHelp(helper, requestUrl, "Disponible mardi soir.");
+    await open(helper, "/dashboard");
+    await helper.getByRole("button", { name: `Modifier ma proposition sur Intégrales ${tag}` }).click();
+    await helper.getByLabel("Message de la proposition").fill("Disponible mardi soir ou jeudi après-midi.");
+    await helper.getByRole("button", { name: "Enregistrer" }).click();
+    await expect(helper.getByText(`Proposition sur « Intégrales ${tag} » modifiée.`)).toBeVisible();
+
+    await open(page, requestUrl);
+    await expect(page.getByText("Disponible mardi soir ou jeudi après-midi.")).toBeVisible();
+  });
 });
