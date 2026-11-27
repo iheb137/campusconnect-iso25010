@@ -3,6 +3,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 
+import { contentSecurityPolicy, createNonce } from "@/lib/csp";
 import { TOKEN_COOKIE, homeFor, readClaims } from "@/lib/session";
 
 const PUBLIC_PATHS = ["/", "/login", "/register"];
@@ -14,6 +15,19 @@ const ADMIN_ONLY = /^\/admin\/(stats|users|subjects|audit)(\/|$)/;
 /** Modération des signalements : modérateur et administrateur. */
 const MODERATION = /^\/admin\/?$/;
 
+/**
+ * Laisse passer la requête en ajoutant la politique de sécurité du contenu avec un nonce neuf :
+ * Next.js lit le nonce dans l'en-tête de la requête et l'applique à ses scripts au rendu.
+ */
+function next(request: NextRequest): NextResponse {
+  const policy = contentSecurityPolicy(createNonce());
+  const headers = new Headers(request.headers);
+  headers.set("Content-Security-Policy", policy);
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", policy);
+  return response;
+}
+
 export function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const token = request.cookies.get(TOKEN_COOKIE)?.value;
@@ -21,7 +35,7 @@ export function proxy(request: NextRequest) {
 
   if (!claims) {
     if (PUBLIC_PATHS.includes(pathname)) {
-      const response = NextResponse.next();
+      const response = next(request);
       if (token) response.cookies.delete(TOKEN_COOKIE);
       return response;
     }
@@ -39,7 +53,7 @@ export function proxy(request: NextRequest) {
   if (claims.role !== "STUDENT" && STUDENT_ONLY.some((pattern) => pattern.test(pathname))) {
     return NextResponse.redirect(home);
   }
-  return NextResponse.next();
+  return next(request);
 }
 
 export const config = {

@@ -3,25 +3,9 @@ import type { NextConfig } from "next";
 // Les appels /api/... sont relayés vers le backend par src/app/api/[...path]/route.ts,
 // qui ajoute le jeton de connexion (cookie httpOnly). L'adresse du backend vient de BACKEND_URL.
 
-const isDev = process.env.NODE_ENV !== "production";
-
-// Politique de sécurité du contenu (OWASP). Next.js injecte des scripts en ligne pour l'hydratation :
-// 'unsafe-inline' reste nécessaire sans nonce (écart documenté dans le rapport de conformité).
-const contentSecurityPolicy = [
-  "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob:",
-  "font-src 'self' data:",
-  `connect-src 'self'${isDev ? " ws:" : ""}`,
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-].join("; ");
-
+// La politique de sécurité du contenu (CSP) des pages est posée par src/proxy.ts, avec un nonce neuf
+// à chaque requête (voir src/lib/csp.ts). Les réponses de l'API (JSON) reçoivent une politique fermée.
 const securityHeaders = [
-  { key: "Content-Security-Policy", value: contentSecurityPolicy },
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
   { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
@@ -34,7 +18,10 @@ const nextConfig: NextConfig = {
   output: process.env.NEXT_OUTPUT === "standalone" ? "standalone" : undefined,
   poweredByHeader: false,
   async headers() {
-    return [{ source: "/:path*", headers: securityHeaders }];
+    return [
+      { source: "/:path*", headers: securityHeaders },
+      { source: "/api/:path*", headers: [{ key: "Content-Security-Policy", value: "default-src 'none'; frame-ancestors 'none'" }] },
+    ];
   },
 };
 

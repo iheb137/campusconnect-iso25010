@@ -13,4 +13,16 @@ test.describe("Sécurité — en-têtes HTTP du frontend", () => {
     expect(headers["permissions-policy"]).toContain("camera=()");
     expect(headers["x-powered-by"]).toBeUndefined();
   });
+
+  test("SEC-UI-04 : CSP sans 'unsafe-inline' pour les scripts, nonce différent à chaque requête", async ({ request }) => {
+    const first = (await request.get("/login")).headers()["content-security-policy"];
+    const second = (await request.get("/login")).headers()["content-security-policy"];
+    const scriptSrc = (policy: string) => policy.split(";").find((directive) => directive.trim().startsWith("script-src ")) ?? "";
+    const nonce = (policy: string) => /'nonce-([^']+)'/.exec(policy)?.[1];
+
+    expect(scriptSrc(first)).not.toContain("unsafe-inline");
+    expect(first).toMatch(/style-src 'self' 'nonce-[^']+';/);
+    expect(nonce(first)).toBeTruthy();
+    expect(nonce(first)).not.toBe(nonce(second));
+  });
 });
